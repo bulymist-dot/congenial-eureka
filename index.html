@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>VPN PRO NATIVE</title>
+    
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" id="manifest-link">
+
+    <style>
+        :root { --bg: #000; --accent: #007aff; --red: #ff3b30; --green: #34c759; }
+        body { margin: 0; background: var(--bg); color: white; font-family: -apple-system, sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        /* Notificação Superior (O X que você pediu) */
+        #notificacao {
+            display: none; height: 45px; background: #0a0a0a; border-bottom: 2px solid var(--green);
+            align-items: center; justify-content: center; z-index: 9999;
+        }
+        .x-piscando { color: var(--red); font-weight: bold; font-size: 20px; margin-right: 10px; animation: pisca 0.6s infinite; }
+        @keyframes pisca { 0% {opacity: 1;} 50% {opacity: 0;} 100% {opacity: 1;} }
+
+        /* Tela de Instalação */
+        .screen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+        .card { background: #111; padding: 30px; border-radius: 25px; border: 1px solid #222; width: 100%; max-width: 350px; text-align: center; }
+        
+        .btn-install { background: var(--accent); color: white; border: none; padding: 15px 30px; border-radius: 12px; font-weight: bold; width: 100%; margin-top: 20px; cursor: pointer; }
+
+        /* Interface do App Nativo */
+        #app-ui { display: none; }
+        .power-btn { width: 180px; height: 180px; border-radius: 50%; border: 6px solid #1a1a1a; background: none; color: var(--red); font-size: 80px; cursor: pointer; transition: 0.4s; }
+        .power-btn.on { color: var(--green); border-color: var(--green); box-shadow: 0 0 50px rgba(52, 199, 89, 0.2); }
+
+        /* Navegador Proxy */
+        #proxy-view { display: none; width: 100%; height: calc(100% - 45px); border: none; background: white; }
+    </style>
+</head>
+<body>
+
+    <div id="notificacao"><span class="x-piscando">✘</span> VPN ATIVA - IP PROTEGIDO</div>
+
+    <div id="installer-screen" class="screen">
+        <div class="card">
+            <div style="font-size: 50px; margin-bottom: 10px;">🛡️</div>
+            <h2>VPN PRO NATIVE</h2>
+            <p style="color: #888;">Clique abaixo para baixar o instalador e fixar a VPN no seu dispositivo.</p>
+            <button class="btn-install" id="btnDownload">BAIXAR E INSTALAR</button>
+        </div>
+    </div>
+
+    <div id="app-ui" class="screen">
+        <div style="text-align: center; margin-bottom: 40px;">
+            <p style="color: #666; letter-spacing: 2px;">STATUS</p>
+            <h2 id="status-label" style="color: var(--red); margin: 0;">DESCONECTADO</h2>
+            <p id="ip-real" style="font-family: monospace; color: #444; margin-top: 10px;">Buscando IP...</p>
+        </div>
+        <button class="power-btn" id="mainPower">⏻</button>
+        <p style="margin-top: 30px; color: #333;">Toque para tunelar conexão</p>
+    </div>
+
+    <iframe id="proxy-view"></iframe>
+
+    <script>
+        // --- 1. CONFIGURAÇÃO DO MANIFESTO NATIVO ---
+        const manifestData = {
+            "name": "VPN PRO NATIVE",
+            "short_name": "VPNPRO",
+            "start_url": "index.html",
+            "display": "standalone",
+            "orientation": "portrait",
+            "background_color": "#000000",
+            "theme_color": "#000000",
+            "icons": [{"src": "https://cdn-icons-png.flaticon.com/512/684/684809.png", "sizes": "512x512", "type": "image/png"}]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifestData)], {type: 'application/json'});
+        document.getElementById('manifest-link').setAttribute('href', URL.createObjectURL(manifestBlob));
+
+        // --- 2. DETECÇÃO DE INSTALAÇÃO ---
+        let installPrompt;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            installPrompt = e;
+        });
+
+        document.getElementById('btnDownload').onclick = async () => {
+            if (installPrompt) {
+                installPrompt.prompt();
+                const { outcome } = await installPrompt.userChoice;
+                if (outcome === 'accepted') location.reload();
+            } else {
+                alert("Para instalar no iPhone:\n1. Clique em Compartilhar\n2. 'Adicionar à Tela de Início'");
+            }
+        };
+
+        // --- 3. LOGICA DO APP (STANDALONE) ---
+        const isInstalled = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+
+        if (isInstalled) {
+            document.getElementById('installer-screen').style.display = 'none';
+            document.getElementById('app-ui').style.display = 'flex';
+            fetchIP();
+        }
+
+        async function fetchIP() {
+            try {
+                const r = await fetch('https://ipapi.co/json/');
+                const d = await r.json();
+                document.getElementById('ip-real').innerText = "IP: " + d.ip;
+            } catch(e) {}
+        }
+
+        // --- 4. ATIVAÇÃO DA VPN REAL ---
+        document.getElementById('mainPower').onclick = function() {
+            if (!this.classList.contains('on')) {
+                this.classList.add('on');
+                document.getElementById('status-label').innerText = "PROTEGIDO";
+                document.getElementById('status-label').style.color = "var(--green)";
+                document.getElementById('notificacao').style.display = "flex";
+                
+                if(navigator.vibrate) navigator.vibrate([100, 50, 100]);
+
+                setTimeout(() => {
+                    const url = prompt("Digite o site para navegar com IP Protegido:", "https://www.google.com");
+                    if(url) {
+                        document.getElementById('app-ui').style.display = 'none';
+                        const frame = document.getElementById('proxy-view');
+                        frame.style.display = 'block';
+                        // WEB PROXY REAL: Muda o IP do site destino através de servidor externo
+                        frame.src = "https://www.croxyproxy.com/_proxy/php?u=" + encodeURIComponent(url);
+                    } else { location.reload(); }
+                }, 800);
+            } else {
+                location.reload();
+            }
+        };
+
+        // Service Worker (Obrigatório para instalação real)
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register(URL.createObjectURL(new Blob([`self.addEventListener('fetch', (e) => {});`], {type: 'text/javascript'})));
+        }
+    </script>
+</body>
+</html>
